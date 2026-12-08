@@ -63,7 +63,7 @@ jobs:
         working-directory: firmware
         run: |
           . "$IDF_PATH/export.sh"
-          ls -lh ../DSH-StackChan-full.bin stack-chan.bin
+          ls -lh DSH-StackChan-full.bin build/stack-chan.bin || true
           idf.py size 2>/dev/null | tail -20 || true
 
       - uses: actions/upload-artifact@v4
