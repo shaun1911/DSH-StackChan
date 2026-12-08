@@ -1,0 +1,45 @@
+# ---- 工具链 / 依赖（体积巨大，或用 repos.json 拉取）----
+tools/esp-idf-6.1.1/
+tools/v5.5.5/
+tools/dotnet-sdk/
+tools/mariadb/
+tools/mysql/
+tools/otp-serial-tool/
+tools/bin/
+tools/_wheeltest/
+tools/*.zip
+tools/*.exe
+
+# ESP-IDF 产物与依赖
+stackchan/firmware/build/
+stackchan/firmware/managed_components/
+stackchan/firmware/xiaozhi-esp32/
+stackchan/firmware/components/mooncake/
+stackchan/firmware/components/mooncake_log/
+stackchan/firmware/components/smooth_ui_toolkit/
+stackchan/firmware/components/ArduinoJson/
+stackchan/firmware/components/esp-now/
+stackchan/firmware/dependencies.lock
+
+# ---- 与本项目无关的其它工程 / 大资产 ----
+chain-captain/
+face-access/
+cores3/
+MES_HAI_5.0.4.104/
+backup/
+netcheck/
+voice/
+神宫白子/
+openclaw-node-src/
+art/cores3/
+stackchan/firmware/openclaw-node-src/
+*.onnx
+*.pth
+*.ckpt
+
+# ---- 系统垃圾 ----
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+*.log

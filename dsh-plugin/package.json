@@ -1,0 +1,13 @@
+{
+  "name": "@dsh-external/dsh-stackchan",
+  "version": "0.1.0",
+  "description": "Push DSH task/decision notifications to a StackChan robot over the LAN",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "files": [
+    "lib"
+  ],
+  "license": "BSD-3-Clause",
+  "peerDependencies": {}
+}
