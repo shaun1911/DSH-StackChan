@@ -50,19 +50,20 @@ jobs:
           . "$IDF_PATH/export.sh"
           idf.py build
 
+      # flash_args lists paths relative to build/, so merge from inside it.
       - name: Merge flashable image
-        working-directory: firmware
+        working-directory: firmware/build
         run: |
           . "$IDF_PATH/export.sh"
           python -m esptool --chip esp32s3 merge_bin \
             --fill-flash-size 16MB \
-            -o DSH-StackChan-full.bin @build/flash_args
+            -o ../DSH-StackChan-full.bin @flash_args
 
       - name: Report size
         working-directory: firmware
         run: |
           . "$IDF_PATH/export.sh"
-          ls -lh DSH-StackChan-full.bin build/stack-chan.bin
+          ls -lh ../DSH-StackChan-full.bin stack-chan.bin
           idf.py size 2>/dev/null | tail -20 || true
 
       - uses: actions/upload-artifact@v4
