@@ -26,9 +26,15 @@ jobs:
       - name: List release assets
         run: ls -lh dist
 
+      # artifact 保留了 build/ 子目录结构，逐个点名，别用 dist/* 只匹配到顶层
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*
+          files: |
+            dist/DSH-StackChan-full.bin
+            dist/build/bootloader/bootloader.bin
+            dist/build/partition_table/partition-table.bin
+            dist/build/stack-chan.bin
+            dist/build/generated_assets.bin
           generate_release_notes: true
           body: |
             ## 固件
