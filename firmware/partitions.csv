@@ -1,7 +1,7 @@
 # ESP-IDF Partition Table
 # Name,   Type, SubType, Offset,  Size, Flags
 #
-# OpenClaw node build: two 6.19 MB OTA slots (was 4.94 MB) by shrinking the
+# DSH 专用构建：两个 6.19 MB OTA 槽（原 4.94 MB），通过缩小
 # assets partition from 4 MB to 2.5 MB — the generated asset image is ~1.8 MB,
 # so the extra 2 MB of slack now belongs to the app slots.
 nvs,      data, nvs,     0x9000,    0x4000,

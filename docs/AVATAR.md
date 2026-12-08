@@ -1,6 +1,6 @@
-﻿# 默认角色：神宫白子
+# 默认角色：神宫白子
 
-StackChan 的默认脸现在是「神宫白子」：屏幕上是她的立绘，OpenClaw 说的话以气泡形式浮在画面下方。
+StackChan 的默认脸现在是「神宫白子」：屏幕上是她的立绘，DSH 说的话以气泡形式浮在画面下方。
 
 ## 资产生成链路
 
@@ -11,7 +11,7 @@ StackChan 的默认脸现在是「神宫白子」：屏幕上是她的立绘，O
 art/shiroko/shiroko_open.png
         │  tools/png_to_lvgl_rgb565.py        打包成 LVGL RGB565 描述符
         ▼
-firmware/main/apps/app_openclaw/shiroko_frame.h   (150 KiB 像素，放 flash)
+firmware/main/apps/app_dsh/shiroko_frame.h   (150 KiB 像素，放 flash)
 ```
 
 重新生成：
@@ -20,7 +20,7 @@ firmware/main/apps/app_openclaw/shiroko_frame.h   (150 KiB 像素，放 flash)
 python F:\M5Stack\tools\make_shiroko_frames.py
 python F:\M5Stack\tools\png_to_lvgl_rgb565.py `
   F:\M5Stack\art\shiroko\shiroko_open.png `
-  F:\M5Stack\stackchan\firmware\main\apps\app_openclaw\shiroko_frame.h `
+  F:\M5Stack\stackchan\firmware\main\apps\app_dsh\shiroko_frame.h `
   shiroko_frame
 ```
 
@@ -114,7 +114,7 @@ model.Draw()            // 最后画
 要点：`scale` 始终 ≥ 1.0（262/256），所以边角永远填满，浮动不会露背景；
 缩放/位移都走 LVGL 的图像变换，不额外占 flash。
 
-调参在 `firmware/main/apps/app_openclaw/shiroko_avatar.cpp` 的 `update()`：
+调参在 `firmware/main/apps/app_dsh/shiroko_avatar.cpp` 的 `update()`：
 - 想更明显：`dy` 的 2.0 → 3.0；或把 5 帧的缩放因子跨度从 0.97–1.03 放大到 0.96–1.04（改 `make_shiroko_frames.py` 重烘焙）
 - 想更慢：`4.2f` → `5.5f`
 - 卡顿就把 `now - _last_tick < 66` 调大（10 fps ≈ 100 ms）
@@ -143,7 +143,7 @@ model.Draw()            // 最后画
 数据来源是 `display.show`：
 
 ```json
-{"heading": "OpenClaw", "text": "你好，我是神宫白子。"}
+{"heading": "DSH", "text": "你好，我是神宫白子。"}
 ```
 
 - `text` → 气泡
@@ -151,23 +151,23 @@ model.Draw()            // 最后画
 
 ## 本地自测（不经过网关）
 
-串口控制台（`openclaw> `）：
+串口控制台（`dsh> `）：
 
 ```text
-octest display.show {"heading":"OpenClaw","text":"hello bubble"}
+octest display.show {"heading":"DSH","text":"hello bubble"}
 octext e4bda0e5a5bd            # "你好"，hex 是为了绕过串口的非 ASCII 限制
 octest display.clear
 ```
 
 > `esp_console` 会过滤/转义非 ASCII 输入，所以直接敲中文进不来；`octext` 用 hex 传 UTF-8。
 
-## OpenClaw 对话怎么进气泡
+## DSH 对话怎么进气泡
 
 agent 侧调用节点命令即可（`docs/AGENT.md` 有提示词片段）：
 
 ```
-openclaw nodes invoke --node <id> --command display.show \
-  --params '{"heading":"OpenClaw","text":"这句话会出现在气泡里"}' --json
+dsh nodes invoke --node <id> --command display.show \
+  --params '{"heading":"DSH","text":"这句话会出现在气泡里"}' --json
 ```
 
 前提仍是网关侧的命令三道闸（`docs/GATEWAY.md` §2）：节点声明 → 命令面批准 → allowlist 放行。

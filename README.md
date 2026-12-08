@@ -1,4 +1,6 @@
-﻿# StackChan · DSH 通知终端
+# StackChan · DSH 通知终端
+
+[![build](https://github.com/shaun1911/DSH-StackChan/actions/workflows/build.yml/badge.svg)](https://github.com/shaun1911/DSH-StackChan/actions/workflows/build.yml)
 
 把 M5Stack StackChan 变成 **DeepSeek Harness (DSH) 的桌面状态终端**：
 任务完成 / 需要确认时，屏幕上用神宫白子的气泡播报，配提示音与语音，并且可以点屏幕上的
@@ -28,6 +30,13 @@
 | 屏保 | 60 s 无事件 → 背光 8 + 55% 暗幕 + `Zzz`，触摸/摇一摇/通知唤醒 |
 | 摄像头 | 提醒后 6 秒窗口，帧差找人并转头看过去（待机零开销） |
 | 唤醒 | 触摸（原始轮询，绕过 LVGL 命中测试）+ IMU 摇动 + 通知 |
+
+## 一键编译（GitHub Actions）
+
+push 到 main 或手动 workflow_dispatch 即触发 uild：
+
+- 容器 espressif/idf:v6.1.1，python fetch_repos.py 拉上游依赖（带缓存）
+- 产物 DSH-StackChan-firmware：DSH-StackChan-full.bin（16 MB 整片merged，可直接 esptool write_flash 0x0）+ bootloader / 分区表 / app / assets
 
 ## 硬件与固件
 

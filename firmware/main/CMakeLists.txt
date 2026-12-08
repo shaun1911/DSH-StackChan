@@ -1,4 +1,4 @@
-﻿# Define xiaozhi source directory
+# Define xiaozhi source directory
 set(XIAOZHI_MAIN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../xiaozhi-esp32/main")
 
 # HttpClient formats chunk lengths with %zx, which Newlib nano cannot handle.
@@ -298,17 +298,17 @@ if(CONFIG_IDF_TARGET_ESP32S3)
     list(APPEND SOURCES "${XIAOZHI_MAIN_DIR}/boards/common/esp32_camera.cc")
 endif()
 
-# Full-CJK font blob for the OpenClaw speech bubble (Noto Sans common, 14px).
+# Full-CJK font blob for the DSH speech bubble (Noto Sans common, 14px).
 # The 78/xiaozhi-fonts component ships pre-compiled .cbin blobs; we embed one so
 # chat replies can be rendered in Chinese instead of tofu boxes.
-set(OPENCLAW_CJK_FONT
+set(DSH_CJK_FONT
     "${CMAKE_CURRENT_SOURCE_DIR}/../managed_components/78__xiaozhi-fonts/cbin/font_noto_sans_common_14_1.bin")
-if(NOT EXISTS "${OPENCLAW_CJK_FONT}")
-    message(WARNING "OpenClaw CJK font blob missing, bubble falls back to the basic subset")
+if(NOT EXISTS "${DSH_CJK_FONT}")
+    message(WARNING "DSH CJK font blob missing, bubble falls back to the basic subset")
 endif()
 
 idf_component_register(SRCS ${SOURCES}
-                    EMBED_FILES ${LANG_SOUNDS} ${COMMON_SOUNDS} ${OPENCLAW_CJK_FONT}
+                    EMBED_FILES ${LANG_SOUNDS} ${COMMON_SOUNDS} ${DSH_CJK_FONT}
                     INCLUDE_DIRS ${INCLUDE_DIRS}
                     WHOLE_ARCHIVE
                     PRIV_REQUIRES

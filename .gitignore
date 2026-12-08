@@ -30,9 +30,7 @@ backup/
 netcheck/
 voice/
 神宫白子/
-openclaw-node-src/
 art/cores3/
-stackchan/firmware/openclaw-node-src/
 *.onnx
 *.pth
 *.ckpt

@@ -1,0 +1,66 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'art/**'
+      - '**/*.md'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  firmware:
+    name: ESP-IDF build (esp32s3)
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+
+      # Upstream components are cloned by repos.json / fetch_repos.py, so cache
+      # them keyed on the pin list instead of vendoring them in the repo.
+      - name: Cache upstream components
+        uses: actions/cache@v4
+        with:
+          path: |
+            firmware/xiaozhi-esp32
+            firmware/components/mooncake
+            firmware/components/mooncake_log
+            firmware/components/smooth_ui_toolkit
+            firmware/components/ArduinoJson
+            firmware/components/esp-now
+            firmware/managed_components
+          key: deps-${{ hashFiles('firmware/repos.json', 'firmware/patches/xiaozhi-esp32.patch') }}
+
+      - name: Fetch upstream components
+        working-directory: firmware
+        run: python fetch_repos.py
+
+      - name: Build
+        working-directory: firmware
+        run: idf.py build
+
+      - name: Merge flashable image
+        working-directory: firmware
+        run: |
+          python -m esptool --chip esp32s3 merge_bin \
+            --fill-flash-size 16MB \
+            -o DSH-StackChan-full.bin @build/flash_args
+
+      - name: Report size
+        working-directory: firmware
+        run: |
+          ls -lh DSH-StackChan-full.bin build/stack-chan.bin
+          idf.py size 2>/dev/null | tail -20 || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DSH-StackChan-firmware
+          if-no-files-found: error
+          path: |
+            firmware/DSH-StackChan-full.bin
+            firmware/build/bootloader/bootloader.bin
+            firmware/build/partition_table/partition-table.bin
+            firmware/build/stack-chan.bin
+            firmware/build/generated_assets.bin

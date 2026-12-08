@@ -11,7 +11,7 @@
  * on the robot's screen resolves a real DSH approval.
  *
  * Environment:
- *   STACKCHAN_HOST   device IP           (default 192.168.3.134)
+ *   STACKCHAN_HOST   device IP           (default 192.168.1.100)
  *   STACKCHAN_PORT   device port         (default 8099)
  *   STACKCHAN_BACK   decision listener   (default 8098)
  *   STACKCHAN_PIPER  Piper onnx path; empty string disables speech
@@ -26,7 +26,7 @@ import { join } from 'node:path'
 export const name = '@dsh-external/dsh-stackchan'
 export const inject = []
 
-const HOST = process.env.STACKCHAN_HOST ?? '192.168.3.134'
+const HOST = process.env.STACKCHAN_HOST ?? '192.168.1.100'
 const PORT = Number(process.env.STACKCHAN_PORT ?? 8099)
 const BACK_PORT = Number(process.env.STACKCHAN_BACK ?? 8098)
 const PIPER = process.env.STACKCHAN_PIPER ?? 'F:/M5Stack/voice/piper/zh_CN-huayan-medium.onnx'

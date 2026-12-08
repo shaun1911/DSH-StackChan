@@ -1,8 +1,8 @@
-﻿import json, urllib.request
+import json, urllib.request
 import numpy as np
 from PIL import Image
 
-with urllib.request.urlopen("http://192.168.3.134:8099/shot", timeout=25) as r:
+with urllib.request.urlopen("http://192.168.1.100:8099/shot", timeout=25) as r:
     raw = r.read()
     info = json.loads(r.headers.get("X-Shot-Info"))
 w, h, stride, cf = info["w"], info["h"], info["stride"], info["cf"]

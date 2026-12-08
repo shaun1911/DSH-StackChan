@@ -1,14 +1,14 @@
-﻿# DSH 联动（StackChan 通知屏）
+# DSH 联动（StackChan 通知屏）
 
 StackChan 上有一个专用 app：**DSH**。DSH 每跑完一轮任务、或者某个工具在等用户批准时，
 它会通过局域网把消息推过来 —— 屏幕上的神宫白子用气泡说出来，同时"叮咚"两声 + 语音播报。
 
 ```
-DSH (本机)  --HTTP POST /notify-->  StackChan 192.168.3.134:8099
+DSH (本机)  --HTTP POST /notify-->  StackChan 192.168.1.100:8099
   插件 @dsh-external/dsh-stackchan          app_dsh + 神宫白子头像
 ```
 
-不经过 OpenClaw 网关：DSH 和机器人在同一网段，直连最短。
+不经过 DSH 网关：DSH 和机器人在同一网段，直连最短。
 
 ## 设备侧：`app_dsh`
 
@@ -17,9 +17,9 @@ DSH (本机)  --HTTP POST /notify-->  StackChan 192.168.3.134:8099
 | `main/apps/app_dsh/app_dsh.cpp` | App 生命周期：装头像、起 Wi-Fi、开 HTTP、更新状态行 |
 | `main/apps/app_dsh/dsh_server.cpp` | `GET /health`、`POST /notify`（JSON，音频走 PSRAM，最大 512 KiB） |
 | `main/apps/app_dsh/dsh_audio.cpp` | 直接驱动板载 codec：提示音 + PCM 播放（必要时线性重采样） |
-| `main/apps/common/shiroko/` | 神宫白子头像（common 共享，不再和 OpenClaw app 并存） |
+| `main/apps/common/shiroko/` | 神宫白子头像（common 共享，不再和 DSH app 并存） |
 
-固件是启动即进 DSH app；`HOME` 回启动器，那里只剩 Setup（Wi-Fi 重配）。OpenClaw 节点 app 已移到 `firmware/_unused_apps/app_openclaw`，要用再搬回。
+固件是启动即进 DSH app；`HOME` 回启动器，那里只剩 Setup（Wi-Fi 重配）。DSH 节点 app 已移到 `firmware/_unused_apps/app_dsh`，要用再搬回。
 
 ### 接口
 
@@ -53,7 +53,7 @@ POST /notify
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `STACKCHAN_HOST` | `192.168.3.134` | 设备 IP |
+| `STACKCHAN_HOST` | `192.168.1.100` | 设备 IP |
 | `STACKCHAN_PORT` | `8099` | 设备端口 |
 | `STACKCHAN_PIPER` | `F:/M5Stack/voice/piper/zh_CN-huayan-medium.onnx` | 置空 = 关语音 |
 | `STACKCHAN_PY` | `python` | Python 解释器 |
@@ -73,10 +73,10 @@ POST /notify
 
 ```powershell
 # 1. 设备活着
-curl.exe http://192.168.3.134:8099/health
+curl.exe http://192.168.1.100:8099/health
 
 # 2. 推一条（含中文）
-curl.exe -X POST http://192.168.3.134:8099/notify -H "Content-Type: application/json" `
+curl.exe -X POST http://192.168.1.100:8099/notify -H "Content-Type: application/json" `
   --data-binary "@F:\M5Stack\tools\notify.json"
 
 # 3. 插件本身（脱离 DSH 事件总线，模拟一次 turn/end）
@@ -87,7 +87,7 @@ node F:\M5Stack\tools\plugin_smoke.mjs
 
 ## 已知限制
 
-- **本镜像是 DSH 专用**：OpenClaw 节点（网关联动的 12 条命令）不再编译进固件，需要时把 `_unused_apps/app_openclaw` 搬回、`apps.h` 加回一行、`main.cpp` 装回即可（步骤见 `docs/OPENCLAW-APP-GUIDE.md` §12）。
+- **本镜像是 DSH 专用**：只编译 launcher / DSH / Setup 三个 app，其余上游 app 已从 `main/apps/` 移除 
 - **完成通知可能很吵**：每一轮 `turn/end` 都会响。要降噪可以在插件里加"仅当有工具调用/长任务"的过滤。
 - **语音是 Piper 音色**（女声、近似但不是样本本人）；要更接近，需要 GPU 侧克隆模型，见 `docs/AVATAR.md` 末尾。
 - 设备侧音频长度上限 512 KiB（≈ 12 秒 @22050Hz 16-bit），更长的会被拒（`400 body`）。
@@ -181,7 +181,7 @@ I APP-DSH: tick idle=6s dim=0 pending=0     ← 通知把计时器清零并唤�
 手动测试（跟踪 20 秒，期间对着镜头挥手）：
 
 ```powershell
-curl.exe -X POST http://192.168.3.134:8099/track -H "Content-Type: application/json" --data-binary '{"ms":20000}'
+curl.exe -X POST http://192.168.1.100:8099/track -H "Content-Type: application/json" --data-binary '{"ms":20000}'
 ```
 
 串口观察：
@@ -248,8 +248,8 @@ reg = 20 + level * 8 / 100      // level 88..100 全部等于 reg 28，即硬件
 运行时微调（不用重烧）：
 
 ```powershell
-curl.exe -X POST http://192.168.3.134:8099/brightness -H "Content-Type: application/json" --data-binary '{"level":80}'
-curl.exe http://192.168.3.134:8099/health
+curl.exe -X POST http://192.168.1.100:8099/brightness -H "Content-Type: application/json" --data-binary '{"level":80}'
+curl.exe http://192.168.1.100:8099/health
 # {"ok":true,"rate":24000,"level":80,"app":"dsh"}
 ```
 
