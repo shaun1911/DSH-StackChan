@@ -1,0 +1,55 @@
+name: release
+
+# Tag-driven release: rebuild the firmware from the tagged commit and attach the
+# flashable images to the GitHub Release, so users never build locally.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  firmware:
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DSH-StackChan-firmware
+          path: dist
+
+      - name: List release assets
+        run: ls -lh dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            ## 固件
+
+            `DSH-StackChan-full.bin` 是 16 MB 整片镜像，直接一次烧完：
+
+            ```powershell
+            esptool.py --chip esp32s3 -p COM3 -b 460800 write_flash 0x0 DSH-StackChan-full.bin
+            ```
+
+            也可以只烧分片：
+
+            ```
+            0x0      bootloader.bin
+            0x8000   partition-table.bin
+            0x20000  stack-chan.bin
+            0xc00000 generated_assets.bin
+            ```
+
+            ## 说明
+
+            - 芯片：ESP32-S3（M5Stack CoreS3 / StackChan），16 MB flash + 8 MB PSRAM
+            - 首次开机进入 Setup 配 Wi-Fi，之后启动即进 DSH app，监听 :8099
+            - DSH 侧插件在仓库 `dsh-plugin/`，设备地址用 `STACKCHAN_HOST` 指定

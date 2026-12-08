@@ -45,7 +45,19 @@ push 到 main 或手动 workflow_dispatch 即触发 uild：
 - 固件 4.74 MB / 6.19 MB app 分区（余 20%）
 - 编译进固件的 app：`launcher` + `DSH` + `Setup`
 
-## 构建
+## 直接下固件（推荐）
+
+打 * tag 会自动编译并发 Release，附件就是可烧的镜像：
+
+`
+https://github.com/shaun1911/DSH-StackChan/releases
+`
+
+`powershell
+esptool.py --chip esp32s3 -p COM3 -b 460800 write_flash 0x0 DSH-StackChan-full.bin
+`
+
+## 本地构建
 
 ```powershell
 F:\M5Stack\tools\idf-env.ps1        # 载入 IDF 环境（按需改路径）
