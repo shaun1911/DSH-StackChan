@@ -15,6 +15,11 @@ jobs:
     name: ESP-IDF build (esp32s3)
     runs-on: ubuntu-latest
     container: espressif/idf:v6.1.1
+    defaults:
+      run:
+        shell: bash
+    env:
+      IDF_PATH: /opt/esp/idf
     steps:
       - uses: actions/checkout@v4
 
@@ -35,15 +40,20 @@ jobs:
 
       - name: Fetch upstream components
         working-directory: firmware
-        run: python fetch_repos.py
+        run: |
+          . "$IDF_PATH/export.sh"
+          python fetch_repos.py
 
       - name: Build
         working-directory: firmware
-        run: idf.py build
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py build
 
       - name: Merge flashable image
         working-directory: firmware
         run: |
+          . "$IDF_PATH/export.sh"
           python -m esptool --chip esp32s3 merge_bin \
             --fill-flash-size 16MB \
             -o DSH-StackChan-full.bin @build/flash_args
@@ -51,6 +61,7 @@ jobs:
       - name: Report size
         working-directory: firmware
         run: |
+          . "$IDF_PATH/export.sh"
           ls -lh DSH-StackChan-full.bin build/stack-chan.bin
           idf.py size 2>/dev/null | tail -20 || true
 
