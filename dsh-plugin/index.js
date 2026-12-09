@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @dsh-external/dsh-stackchan — hand-written ESM build (no tsc needed).
  *
  * Pushes DSH session milestones to StackChan on the LAN:
@@ -11,7 +11,7 @@
  * on the robot's screen resolves a real DSH approval.
  *
  * Environment:
- *   STACKCHAN_HOST   device IP           (default 192.168.1.100)
+ *   STACKCHAN_HOST   device IP           (default 192.168.3.134)
  *   STACKCHAN_PORT   device port         (default 8099)
  *   STACKCHAN_BACK   decision listener   (default 8098)
  *   STACKCHAN_PIPER  Piper onnx path; empty string disables speech
@@ -24,9 +24,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 export const name = '@dsh-external/dsh-stackchan'
-export const inject = []
+export const inject = ['sessionTitle']
 
-const HOST = process.env.STACKCHAN_HOST ?? '192.168.1.100'
+const HOST = process.env.STACKCHAN_HOST ?? '192.168.3.134'
 const PORT = Number(process.env.STACKCHAN_PORT ?? 8099)
 const BACK_PORT = Number(process.env.STACKCHAN_BACK ?? 8098)
 const PIPER = process.env.STACKCHAN_PIPER ?? 'F:/M5Stack/voice/piper/zh_CN-huayan-medium.onnx'
@@ -39,14 +39,40 @@ const waiting = new Map()
 /** newest approval id, used to correlate the approval/request waterfall entry. */
 let pendingApprovalId = null
 
-/** Human-sized handle for a session: its working directory name, else its id. */
-function sessionLabel(session) {
+/// Last title we saw in a `session/title` event, keyed by session id. Used when
+/// the title service is unavailable (e.g. the plugin loaded before it started).
+const seenTitles = new Map()
+
+/// Set when the plugin starts: whether the host exposes the session-title service.
+let titleServiceAvailable = null
+
+/**
+ * Human-sized handle for a session: the DSH **session title** (the name shown in
+ * the sidebar, whether auto-generated or user-renamed), not the working
+ * directory. Falls back to the cwd basename, then to the id.
+ */
+function sessionLabel(ctx, session) {
+  const id = String(session?.id ?? '')
+
+  // 1) Authoritative: the session-title service folds the log for us, and works
+  //    for both live and replayed sessions.
+  try {
+    const snapshot = ctx?.sessionTitle?.get?.(session)
+    if (snapshot?.title) return clip(snapshot.title, 40)
+  } catch {
+    // service missing or throw: fall through
+  }
+
+  // 2) Fallback: title events we have already observed.
+  const cached = seenTitles.get(id)
+  if (cached) return clip(cached, 40)
+
+  // 3) Last resort: workspace directory name, then a short id.
   const cwd = session?.header?.cwd ?? session?.cwd ?? ''
   if (cwd) {
     const base = String(cwd).split(/[\\/]+/u).filter(Boolean).pop()
     if (base) return base
   }
-  const id = String(session?.id ?? '')
   return id ? id.slice(0, 8) : '会话'
 }
 
@@ -107,7 +133,7 @@ function startDecisionServer(log) {
     }
 
     if (req.method === 'GET' && req.url === '/health') {
-      reply(200, { ok: true, waiting: [...waiting.keys()] })
+      reply(200, { ok: true, waiting: [...waiting.keys()], titleService: titleServiceAvailable })
       return
     }
     if (req.method !== 'POST' || req.url !== '/decision') {
@@ -149,6 +175,12 @@ function startDecisionServer(log) {
 }
 
 export function apply(ctx) {
+  try {
+    titleServiceAvailable = Boolean(ctx?.sessionTitle?.get)
+  } catch {
+    // Accessing an uninjected cordis service can throw; treat that as absent.
+    titleServiceAvailable = false
+  }
   const endpoint = `http://${HOST}:${PORT}/notify`
   const log = (level, message) => {
     try {
@@ -191,17 +223,24 @@ export function apply(ctx) {
   ctx.on('session/event', (session, event) => {
     if (!event || typeof event.type !== 'string') return
 
+    // Keep the latest title for the fallback path (also proves the event fires).
+    if (event.type === 'session/title') {
+      const title = event.data?.title
+      if (title) seenTitles.set(String(session?.id ?? ''), String(title))
+      return
+    }
+
     if (event.type === 'turn/end') {
       // The bubble is a glanceable badge: session name plus status only. The
       // full answer stays in the GUI — no transcript on a 2.4" screen.
-      void say('task_done', '已完成', sessionLabel(session))
+      void say('task_done', '已完成', sessionLabel(ctx, session))
       return
     }
 
     if (event.type === 'approval/asked') {
       const id = String(event.data?.id ?? '')
       if (id) pendingApprovalId = id
-      void say('need_decision', '待确认', sessionLabel(session), { request_id: id })
+      void say('need_decision', '待确认', sessionLabel(ctx, session), { request_id: id })
     }
   })
 
@@ -233,3 +272,7 @@ export function apply(ctx) {
 
   log('info', `[stackchan] notifying ${endpoint}${PIPER ? ' with voice' : ''}`)
 }
+
+
+
+

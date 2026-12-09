@@ -315,7 +315,7 @@ GetMooncake().closeApp(launcher_app_id);
 | 字段 | 内容 | 例子 |
 |---|---|---|
 | `title` | 状态 | `已完成` / `待确认` |
-| `text` | **会话名**（`session.header.cwd` 的目录名，取不到则用 id 前 8 位） | `M5Stack` |
+| `text` | **会话标题**（DSH 侧栏显示的那个名字，自动生成或用户改名）；取不到时退回工作区目录名，再退回 id 前 8 位 | `StackChan` |
 
 ```
 已完成            ← title
