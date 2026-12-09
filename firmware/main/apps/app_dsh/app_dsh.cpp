@@ -1,4 +1,4 @@
-/*
+﻿/*
  * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
  *
  * SPDX-License-Identifier: MIT
@@ -18,6 +18,7 @@
 #include <esp_http_client.h>
 #include <esp_log.h>
 #include <esp_random.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <cstdio>
 #include <hal/board/hal_bridge.h>
@@ -30,6 +31,7 @@
 #include <apps/common/shiroko/shiroko_avatar.h>
 
 #include "dsh_audio.h"
+#include "dsh_console.h"
 #include "dsh_server.h"
 
 extern void (*dsh_state_probe)(char*, size_t);
@@ -331,6 +333,98 @@ void AppDsh::onCreate()
     mclog::tagInfo(getAppInfo().name, "on create");
 }
 
+// ---------------------------------------------------------------------------
+// Serial console hooks. The touch Setup app is gone, so this is the only way to
+// configure Wi-Fi, volume and brightness — plus a few wiring tests.
+// ---------------------------------------------------------------------------
+namespace {
+
+int console_brightness(int level)
+{
+    if (level >= 0) {
+        GetHAL().setBackLightBrightness(static_cast<uint8_t>(level > 100 ? 100 : level), true);
+        mark_activity();  // don't let the screensaver re-dim immediately
+    }
+    return static_cast<int>(GetHAL().getBackLightBrightness());
+}
+
+int console_volume(int level)
+{
+    if (level >= 0) {
+        dsh::set_volume(level);
+    }
+    return dsh::volume();
+}
+
+bool console_wifi(const char* sub, char* out, size_t len)
+{
+    auto& wifi = WifiManager::GetInstance();
+    if (strcmp(sub, "ap") == 0) {
+        wifi.StartConfigAp();
+    } else if (strcmp(sub, "station") == 0) {
+        wifi.StopConfigAp();
+        wifi.StartStation();
+    } else if (strcmp(sub, "status") != 0) {
+        return false;
+    }
+    snprintf(out, len,
+             "\"connected\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"mac\":\"%s\",\"config_ap\":%s,\"ap_ssid\":\"%s\"",
+             wifi.IsConnected() ? "true" : "false", wifi.GetSsid().c_str(), wifi.GetIpAddress().c_str(),
+             wifi.GetMacAddress().c_str(), wifi.IsConfigMode() ? "true" : "false", wifi.GetApSsid().c_str());
+    return true;
+}
+
+void console_test(const char* kind)
+{
+    dsh::Notification note;
+    if (kind != nullptr && strcmp(kind, "decision") == 0) {
+        note.kind       = "need_decision";
+        note.title      = "待确认";
+        note.text       = "串口测试";
+        note.request_id = "console-test";
+    } else {
+        note.kind  = "task_done";
+        note.title = "已完成";
+        note.text  = "串口测试";
+    }
+    note.tone = true;
+    on_notification(note);
+}
+
+void console_info_extra(char* out, size_t len)
+{
+    auto& wifi = WifiManager::GetInstance();
+    snprintf(out, len, "\"ip\":\"%s\",\"ssid\":\"%s\",\"wifi\":%s,\"config_ap\":%s,\"app\":\"dsh\"",
+             wifi.GetIpAddress().c_str(), wifi.GetSsid().c_str(), wifi.IsConnected() ? "true" : "false",
+             wifi.IsConfigMode() ? "true" : "false");
+}
+
+void console_look(int yaw, int pitch)
+{
+    LvglLockGuard lock;
+    GetStackChan().motion().moveWithSpeed(yaw * 10, pitch * 10, 150);
+}
+
+void console_reboot()
+{
+    esp_restart();
+}
+
+}  // namespace
+
+void start_console()
+{
+    dsh_console::Hooks hooks;
+    hooks.brightness = console_brightness;
+    hooks.volume     = console_volume;
+    hooks.wifi       = console_wifi;
+    hooks.notify_test = console_test;
+    hooks.info_extra  = console_info_extra;
+    hooks.look        = console_look;
+    hooks.reboot      = console_reboot;
+    dsh_console::start(hooks);
+}
+
 void AppDsh::onOpen()
 {
     mclog::tagInfo(getAppInfo().name, "on open");
@@ -397,6 +491,8 @@ void AppDsh::onOpen()
         set_status("DSH · Wi-Fi 未连接");
     }
 
+    start_console();
+
     _last_activity    = GetHAL().millis();
     _next_idle_motion = _last_activity + 15000;
 }
@@ -406,6 +502,18 @@ void AppDsh::onRunning()
     GetHAL().feedTheDog();
 
     const uint32_t now = GetHAL().millis();
+
+    // This image has no launcher, and the HAL's stackchan pump only starts with
+    // the xiaozhi agent - so the DSH app has to drive the avatar itself, or the
+    // portrait would freeze on its first frame. 40 ms is enough: the avatar itself\n    // throttles redraws to 66 ms.
+    {
+        static uint32_t last_pump = 0;
+        if (now - last_pump >= 40) {
+            last_pump = now;
+            LvglLockGuard lock;
+            GetStackChan().update();
+        }
+    }
 
     // Raw touch polling: bypasses LVGL hit-testing entirely, so a tap always
     // wakes the screensaver and dismisses the bubble even if some object sits
@@ -461,6 +569,8 @@ void AppDsh::onClose()
     dsh::server_stop();
     _avatar       = nullptr;
 }
+
+
 
 
 

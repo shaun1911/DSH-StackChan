@@ -3,11 +3,9 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * This image is a DSH notification terminal: it only needs the launcher (home),
- * the DSH app and Setup (Wi-Fi re-provisioning). The DSH node app and the
- * stock voice/dance/ezdata/espnow/app-center apps live in firmware/_unused_apps.
+ * This image is a DSH notification terminal and nothing else: the only app is
+ * DSH. Provisioning and diagnostics that used to live in the touch Setup app
+ * are driven over the USB serial console by the desktop tool (tools/dsh-admin).
  */
 #pragma once
-#include "app_launcher/app_launcher.h"
-#include "app_setup/app_setup.h"
 #include "app_dsh/app_dsh.h"

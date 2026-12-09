@@ -34,6 +34,7 @@
 | 会话状态 | 只显示 `已完成 / 待确认` + **会话标题**（不是工作区目录名），不刷正文 |
 | 审批 | 屏上「批准 / 拒绝」→ 回传 DSH 插件，真正解决审批 |
 | 触摸 | 点按关气泡、长按重播、左右滑切音频模式（normal/silent/visual） |
+| 无设置页 | 镜像里只有 DSH 一个 app；Wi-Fi/亮度/音量走 **USB 串口**，用 `tools/dsh-admin/` 桌面工具管理 |
 | 动态 | 8 帧（正视/左右看/低头/眨眼/耳朵/身体轻晃），滑动转向，无运行时缩放 |
 | 物理动作 | 待机随机**看一边 / 摇头 / 点头 / 侧头**（±3–21°，有事件自动让位） |
 | 屏保 | 60 s 无事件 → 背光 8 + 55% 暗幕 + `Zzz`，触摸/摇一摇/通知唤醒 |
@@ -52,7 +53,7 @@ push 到 main 或手动 workflow_dispatch 即触发 uild：
 - M5Stack **CoreS3**（StackChan 套件），ESP32-S3 / 16 MB flash / 8 MB PSRAM
 - ESP-IDF **v6.1.1**，mooncake app 框架
 - 固件 4.74 MB / 6.19 MB app 分区（余 20%）
-- 编译进固件的 app：`launcher` + `DSH` + `Setup`
+- 编译进固件的 app：**只有 `DSH`**（launcher / Setup / xiaozhi 启动路径全部移除）
 
 ## 直接下固件（推荐）
 
@@ -102,6 +103,7 @@ stackchan/firmware/main/apps/common/shiroko/  立绘 + 气泡 + 微动作
 stackchan/firmware/main/               板级 HAL、栈机、资产
 docs/                                  设计与复盘
 tools/                                 Live2D 离线渲染、帧转换、抓屏工具
+tools/dsh-admin/                        桌面管理工具（PySide6 + 串口）
 art/shiroko/                           8 帧素材源图
 dsh-plugin/                            DSH 侧插件
 ```
