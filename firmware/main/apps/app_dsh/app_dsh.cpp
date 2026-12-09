@@ -98,17 +98,115 @@ void enter_screensaver()
     ESP_LOGI(_tag, "screensaver on (was %u)", _brightness_before_dim);
 }
 
-/// Small, slow servo nudge: physical liveliness that costs no render time.
-/// While the screensaver is on it becomes a gentler "sleeping" sway.
-void idle_motion(bool calm)
+/// Idle head motion: a small state machine instead of a single nudge, so the
+/// robot randomly looks around, shakes its head, or nods while nothing happens.
+/// Costs no render time (servo UART only) and never fights an alert or tracking.
+enum class IdleKind { None, LookAside, Shake, Nod, Curious };
+
+struct IdleMotionState {
+    IdleKind kind      = IdleKind::None;
+    int step           = 0;
+    int dir            = 1;
+    int amp            = 0;
+    uint32_t next_step = 0;
+    uint32_t finish_at = 0;
+};
+
+IdleMotionState _idle;
+constexpr int kIdlePitch = 30;  // neutral head pitch, degrees
+
+/// Move the head, taking the LVGL lock only around the servo write.
+void head_to(int yaw_deg, int pitch_deg, int speed)
 {
-    const int span  = calm ? 3 : 8;                       // +-3 deg asleep, +-8 awake
-    const int speed = calm ? 90 : 150;
-    const int yaw   = static_cast<int>(esp_random() % (span * 2 + 1)) - span;
-    const int pitch = 30 + static_cast<int>(esp_random() % 7) - 3;  // 27..33 deg
     LvglLockGuard lock;
-    GetStackChan().motion().moveWithSpeed(yaw * 10, pitch * 10, speed);
-    ESP_LOGI(_tag, "idle sway yaw=%d pitch=%d calm=%d", yaw, pitch, static_cast<int>(calm));
+    GetStackChan().motion().moveWithSpeed(yaw_deg * 10, pitch_deg * 10, speed);
+}
+
+/// Start a random idle gesture. Returns false when none was started.
+bool idle_start(uint32_t now, bool calm)
+{
+    const int pick = static_cast<int>(esp_random() % 100);
+    const int sign = (esp_random() & 1) ? 1 : -1;
+    const int amp  = calm ? 3 + static_cast<int>(esp_random() % 4) : 9 + static_cast<int>(esp_random() % 13);
+    const int speed_hi = calm ? 70 : 150;
+    const int speed_lo = calm ? 50 : 90;
+
+    if (pick < 45) {
+        // Look aside and hold: the "checking something" turn.
+        _idle.kind = IdleKind::LookAside;
+        _idle.dir  = sign;
+        _idle.amp  = amp;
+        head_to(sign * amp, kIdlePitch + static_cast<int>(esp_random() % 5) - 2, speed_hi);
+        _idle.finish_at = now + (calm ? 1600 : 900) + esp_random() % (calm ? 1600 : 1300);
+    } else if (pick < 62) {
+        // Quick double shake: the classic "no" wobble.
+        _idle.kind      = IdleKind::Shake;
+        _idle.dir       = sign;
+        _idle.amp       = calm ? 3 + static_cast<int>(esp_random() % 3) : 7 + static_cast<int>(esp_random() % 6);
+        _idle.step      = 0;
+        _idle.next_step = now;
+        _idle.finish_at = now + (calm ? 1200 : 900);
+        head_to(sign * _idle.amp, kIdlePitch, speed_hi);
+    } else if (pick < 78) {
+        // Nod: down then back up.
+        _idle.kind      = IdleKind::Nod;
+        _idle.dir       = 0;
+        _idle.amp       = calm ? 2 : 4;
+        _idle.step      = 0;
+        _idle.next_step = now;
+        _idle.finish_at = now + (calm ? 1400 : 1000);
+        head_to(static_cast<int>(esp_random() % 5) - 2, kIdlePitch - _idle.amp, speed_lo);
+    } else {
+        // Curious tilt: slight turn plus a raised chin.
+        _idle.kind = IdleKind::Curious;
+        _idle.dir  = sign;
+        _idle.amp  = calm ? 2 : 5 + static_cast<int>(esp_random() % 6);
+        head_to(sign * _idle.amp, kIdlePitch + (calm ? 2 : 4), speed_lo);
+        _idle.finish_at = now + (calm ? 1800 : 1200) + esp_random() % 900;
+    }
+
+    static const char* kNames[] = {"none", "look", "shake", "nod", "tilt"};
+    ESP_LOGI(_tag, "idle %s yaw=%d calm=%d", kNames[static_cast<int>(_idle.kind)], _idle.dir * _idle.amp,
+             static_cast<int>(calm));
+    return true;
+}
+
+/// Advance the idle state machine. Call every loop iteration.
+void idle_tick(uint32_t now, bool calm, uint32_t since_activity)
+{
+    const bool blocked = dsh_track::active() || dsh::audio_busy() || dsh_ui::decision_pending();
+
+    if (_idle.kind != IdleKind::None) {
+        // Multi-step gestures (shake / nod) chain short bumps.
+        if ((_idle.kind == IdleKind::Shake || _idle.kind == IdleKind::Nod) && now >= _idle.next_step) {
+            ++_idle.step;
+            _idle.next_step = now + (calm ? 420 : 260);
+            if (_idle.kind == IdleKind::Shake) {
+                const int side = (_idle.step % 2 == 0) ? _idle.dir : -_idle.dir;
+                head_to(side * _idle.amp, kIdlePitch, calm ? 70 : 170);
+            } else {
+                const int pitch = (_idle.step % 2 == 0) ? kIdlePitch + _idle.amp : kIdlePitch - _idle.amp;
+                head_to(0, pitch, calm ? 60 : 120);
+            }
+        }
+        if (now >= _idle.finish_at) {
+            // Settle back to neutral, slowly.
+            head_to(0, kIdlePitch, calm ? 45 : 80);
+            _idle.kind = IdleKind::None;
+            _next_idle_motion =
+                now + (calm ? 9000 + esp_random() % 11000 : 3500 + esp_random() % 5500);
+        }
+        return;
+    }
+
+    // Never start a gesture while something else owns the head or right after an
+    // alert (the user just looked at it).
+    if (blocked || since_activity < 2500) {
+        return;
+    }
+    if (now >= _next_idle_motion) {
+        idle_start(now, calm);
+    }
 }
 
 /// Replay the most recent clip (long-press gesture).
@@ -354,11 +452,7 @@ void AppDsh::onRunning()
     dsh_track::tick();
 
     // Idle servo motion keeps the robot physically alive for free.
-    if (now >= _next_idle_motion && !dsh_track::active()) {
-        idle_motion(_dimmed);
-        // Asleep: more frequent but much smaller sway, like breathing in a doze.
-        _next_idle_motion = now + (_dimmed ? 8000 + (esp_random() % 10000) : 12000 + (esp_random() % 18000));
-    }
+    idle_tick(now, _dimmed, now - _last_activity);
 }
 
 void AppDsh::onClose()
