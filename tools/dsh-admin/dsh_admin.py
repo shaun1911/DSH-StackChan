@@ -606,6 +606,13 @@ class AdminWindow(QMainWindow):
         ) != QMessageBox.StandardButton.Yes:
             return
 
+        sub = self._flash_subcommand()
+        if sub is None:
+            QMessageBox.warning(
+                self, "缺少 esptool",
+                "当前 Python 没有 esptool。请先运行：\n\n    pip install esptool",
+            )
+            return
         self._flash = QProcess(self)
         self._flash.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self._flash.readyReadStandardOutput.connect(self._flash_output)
@@ -613,11 +620,25 @@ class AdminWindow(QMainWindow):
         self._flash.start(
             sys.executable,
             ["-m", "esptool", "--chip", "esp32s3", "-p", port, "-b", "460800",
-             "write-flash", offset, path],
+             sub, offset, path],
         )
         self.btn_flash.setEnabled(False)
         self.lbl_flash.setText("烧录中…")
         self.tabs.setCurrentIndex(6)
+
+    def _flash_subcommand(self) -> str | None:
+        """esptool v5 renamed the verb to `write-flash`; v4 uses `write_flash`."""
+        probe = QProcess(self)
+        probe.start(sys.executable, ["-m", "esptool", "--help"])
+        if not probe.waitForFinished(6000) or probe.exitCode() != 0:
+            return None
+        text = bytes(probe.readAllStandardOutput()).decode("utf-8", "replace")
+        if "write-flash" in text:
+            return "write-flash"
+        if "write_flash" in text:
+            return "write_flash"
+        # esptool exists but the help text is unexpected: assume v5 naming.
+        return "write-flash"
 
     def _flash_output(self) -> None:
         if not hasattr(self, "_flash") or self._flash is None:
