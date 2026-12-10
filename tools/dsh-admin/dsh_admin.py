@@ -17,17 +17,22 @@
 from __future__ import annotations
 
 import json
+import struct
 import sys
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
-from PySide6.QtGui import QFont, QTextCursor
+from PySide6.QtCore import QObject, QProcess, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtGui import QFont, QImage, QPixmap, QTextCursor
 from PySide6.QtSerialPort import QSerialPort, QSerialPortInfo
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QFileDialog,
     QFormLayout,
+    QLineEdit,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -183,6 +188,69 @@ class SerialWorker(QObject):
             self.failed.emit(self._port.errorString())
 
 
+class HttpWorker(QObject):
+    """LAN side of the device (port 8099): health, screenshots, notifications."""
+
+    result = Signal(str, object)   # (op, payload dict)
+    failed = Signal(str, str)      # (op, error text)
+    frame = Signal(QImage)         # decoded screenshot
+
+    def _request(self, op: str, url: str, data: dict | None = None, raw: bool = False) -> None:
+        try:
+            body = None
+            headers = {}
+            if data is not None:
+                body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+                headers["content-type"] = "application/json"
+            req = urllib.request.Request(url, data=body, headers=headers,
+                                         method="POST" if body else "GET")
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                if raw:
+                    info = json.loads(resp.headers.get("X-Shot-Info", "{}"))
+                    payload = resp.read()
+                    img = self._decode_rgb565(payload, info)
+                    if img is None or img.isNull():
+                        self.failed.emit(op, "截图解码失败")
+                    else:
+                        self.frame.emit(img)
+                    return
+                payload = json.loads(resp.read().decode("utf-8", "replace"))
+                self.result.emit(op, payload)
+        except urllib.error.HTTPError as exc:
+            self.failed.emit(op, f"HTTP {exc.code}")
+        except Exception as exc:  # noqa: BLE001 - surface anything to the UI
+            self.failed.emit(op, str(exc))
+
+    @staticmethod
+    def _decode_rgb565(raw: bytes, info: dict) -> QImage | None:
+        w, h, stride = int(info.get("w", 320)), int(info.get("h", 240)), int(info.get("stride", 640))
+        if len(raw) < stride * h:
+            return None
+        img = QImage(w, h, QImage.Format.Format_RGB32)
+        for y in range(h):
+            row = raw[y * stride: y * stride + w * 2]
+            for x in range(w):
+                lo, hi = row[2 * x], row[2 * x + 1]
+                v = (hi << 8) | lo
+                r = ((v >> 11) & 0x1F) * 255 // 31
+                g = ((v >> 5) & 0x3F) * 255 // 63
+                b = (v & 0x1F) * 255 // 31
+                img.setPixel(x, y, (0xFF << 24) | (r << 16) | (g << 8) | b)
+        return img
+
+    @Slot(str)
+    def health(self, base: str) -> None:
+        self._request("health", f"{base}/health")
+
+    @Slot(str)
+    def shot(self, base: str) -> None:
+        self._request("shot", f"{base}/shot", raw=True)
+
+    @Slot(str, dict)
+    def post(self, base_and_path: str, payload: dict) -> None:
+        op, _, path = base_and_path.partition("|")
+        self._request(op, f"{path}", payload)
+
 class AdminWindow(QMainWindow):
     open_requested = Signal(str)
     close_requested = Signal()
@@ -209,6 +277,15 @@ class AdminWindow(QMainWindow):
         self._worker.raw_line.connect(self._on_raw)
         self._worker.reply.connect(self._on_reply)
         self._worker.state.connect(self._on_state)
+
+        self._http_thread = QThread(self)
+        self._http = HttpWorker()
+        self._http.moveToThread(self._http_thread)
+        self._http_thread.start()
+        self._http.result.connect(self._on_http_result)
+        self._http.failed.connect(self._on_http_failed)
+        self._http.frame.connect(self._on_http_frame)
+        self._last_ip = ""
 
         self._build_ui(default_port)
 
@@ -241,6 +318,8 @@ class AdminWindow(QMainWindow):
         self.tabs.addTab(self._tab_audio(), "音频")
         self.tabs.addTab(self._tab_network(), "网络")
         self.tabs.addTab(self._tab_tests(), "测试")
+        self.tabs.addTab(self._tab_lan(), "局域网面板")
+        self.tabs.addTab(self._tab_flash(), "烧录")
         self.tabs.addTab(self._tab_log(), "日志")
         outer.addWidget(self.tabs, 1)
 
@@ -385,6 +464,194 @@ class AdminWindow(QMainWindow):
         lay.addStretch(1)
         return w
 
+    def _tab_lan(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+
+        conn = QGroupBox("设备地址")
+        row = QHBoxLayout(conn)
+        self.edit_ip = QLineEdit()
+        self.edit_ip.setPlaceholderText("192.168.1.100")
+        ping = QPushButton("测试连接")
+        ping.clicked.connect(self._lan_ping)
+        row.addWidget(QLabel("IP"))
+        row.addWidget(self.edit_ip, 1)
+        row.addWidget(ping)
+        lay.addWidget(conn)
+        self._lan_state = QLabel("未测试")
+        self._lan_state.setObjectName("hint")
+        lay.addWidget(self._lan_state)
+
+        shot_box = QGroupBox("屏幕截图")
+        sl = QVBoxLayout(shot_box)
+        self.shot_view = QLabel("点「抓取截图」")
+        self.shot_view.setAlignment(self.shot_view.alignment())
+        self.shot_view.setMinimumHeight(240)
+        self.shot_view.setStyleSheet("background:#0d1117; border:1px solid #2a3444; border-radius:6px;")
+        sl.addWidget(self.shot_view)
+        btn_shot = QPushButton("抓取截图")
+        btn_shot.clicked.connect(self._lan_shot)
+        sl.addWidget(btn_shot)
+        lay.addWidget(shot_box)
+
+        note = QGroupBox("直发通知")
+        form = QFormLayout(note)
+        self.edit_title = QLineEdit("已完成")
+        self.edit_text = QLineEdit("手动测试")
+        self.edit_kind = QComboBox()
+        self.edit_kind.addItems(["task_done", "need_decision", "info"])
+        form.addRow("类型", self.edit_kind)
+        form.addRow("标题", self.edit_title)
+        form.addRow("文字", self.edit_text)
+        send = QPushButton("发送")
+        send.clicked.connect(self._lan_notify)
+        form.addRow(send)
+        lay.addWidget(note)
+        lay.addStretch(1)
+        return w
+
+    def _tab_flash(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+
+        box = QGroupBox("固件")
+        form = QFormLayout(box)
+        row = QHBoxLayout()
+        self.edit_bin = QLineEdit()
+        self.edit_bin.setPlaceholderText("选择 .bin")
+        pick = QPushButton("浏览…")
+        pick.clicked.connect(self._pick_bin)
+        row.addWidget(self.edit_bin, 1)
+        row.addWidget(pick)
+        form.addRow("镜像", row)
+
+        self.combo_offset = QComboBox()
+        self.combo_offset.addItems([
+            "整片镜像 @ 0x0（DSH-StackChan-full.bin）",
+            "仅 app @ 0x20000（stack-chan.bin）",
+        ])
+        form.addRow("烧录位置", self.combo_offset)
+        lay.addWidget(box)
+
+        box2 = QGroupBox("烧录")
+        bl = QVBoxLayout(box2)
+        self.btn_flash = QPushButton("开始烧录")
+        self.btn_flash.setObjectName("primary")
+        self.btn_flash.clicked.connect(self._start_flash)
+        self.lbl_flash = QLabel("空闲")
+        self.lbl_flash.setObjectName("hint")
+        bl.addWidget(self.btn_flash)
+        bl.addWidget(self.lbl_flash)
+        lay.addWidget(box2)
+
+        hint = QLabel(
+            "烧录会占用串口并重启设备，期间请勿拔线。\n"
+            "工具调用 `python -m esptool`，需要 pip install esptool。"
+        )
+        hint.setObjectName("hint")
+        lay.addWidget(hint)
+        lay.addStretch(1)
+        return w
+
+    def _pick_bin(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "选择固件", "", "Firmware (*.bin);;All files (*)")
+        if path:
+            self.edit_bin.setText(path)
+
+    def _lan_base(self) -> str | None:
+        ip = self.edit_ip.text().strip() or self._last_ip
+        if not ip:
+            QMessageBox.information(self, "没有地址", "先连接串口自动读取 IP，或手动填写设备 IP。")
+            return None
+        return f"http://{ip}:8099"
+
+    def _lan_ping(self) -> None:
+        base = self._lan_base()
+        if base:
+            self._http.health(base)
+
+    def _lan_shot(self) -> None:
+        base = self._lan_base()
+        if base:
+            self.shot_view.setText("抓取中…")
+            self._http.shot(base)
+
+    def _lan_notify(self) -> None:
+        base = self._lan_base()
+        if not base:
+            return
+        payload = {
+            "kind": self.edit_kind.currentText(),
+            "title": self.edit_title.text(),
+            "text": self.edit_text.text(),
+            "tone": True,
+        }
+        self._http._request("notify", f"{base}/notify", payload)
+
+    def _start_flash(self) -> None:
+        path = self.edit_bin.text().strip()
+        if not path:
+            QMessageBox.warning(self, "缺少镜像", "先选择一个 .bin 文件。")
+            return
+        port = self.port_box.currentText().strip()
+        if not port:
+            QMessageBox.warning(self, "缺少串口", "请在顶部选择串口。")
+            return
+        if self._connected:
+            self.close_requested.emit()
+            self._on_raw("[host] 烧录前先断开串口")
+        offset = "0x20000" if "0x20000" in self.combo_offset.currentText() else "0x0"
+        if QMessageBox.question(
+            self, "确认烧录", f"将 {path}\n烧到 {port} @ {offset}，设备会重启。继续？"
+        ) != QMessageBox.StandardButton.Yes:
+            return
+
+        self._flash = QProcess(self)
+        self._flash.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self._flash.readyReadStandardOutput.connect(self._flash_output)
+        self._flash.finished.connect(self._flash_done)
+        self._flash.start(
+            sys.executable,
+            ["-m", "esptool", "--chip", "esp32s3", "-p", port, "-b", "460800",
+             "write-flash", offset, path],
+        )
+        self.btn_flash.setEnabled(False)
+        self.lbl_flash.setText("烧录中…")
+        self.tabs.setCurrentIndex(6)
+
+    def _flash_output(self) -> None:
+        if not hasattr(self, "_flash") or self._flash is None:
+            return
+        text = bytes(self._flash.readAllStandardOutput()).decode("utf-8", "replace")
+        for line in text.splitlines():
+            if line.strip():
+                self._on_raw(f"[flash] {line.rstrip()}")
+
+    def _flash_done(self, code: int, _status) -> None:
+        self.btn_flash.setEnabled(True)
+        ok = code == 0
+        self.lbl_flash.setText("烧录成功，设备已重启" if ok else f"烧录失败（exit {code}）")
+        self._flash = None
+
+    def _on_http_result(self, op: str, payload: object) -> None:
+        if op == "health" and isinstance(payload, dict):
+            self._on_raw(f"[lan] health: {json.dumps(payload, ensure_ascii=False)}")
+            self._lan_state.setText(f"在线 · 背光 {payload.get('level')} · 音量 {payload.get('vol')}")
+        elif op == "notify":
+            self._on_raw(f"[lan] notify: {payload}")
+        else:
+            self._on_raw(f"[lan] {op}: {payload}")
+
+    def _on_http_failed(self, op: str, why: str) -> None:
+        self._on_raw(f"[lan] {op} 失败: {why}")
+        if op == "shot":
+            self.shot_view.setText("抓取失败")
+
+    def _on_http_frame(self, img: QImage) -> None:
+        self.shot_view.setPixmap(QPixmap.fromImage(img).scaled(
+            self.shot_view.width(), self.shot_view.height(),
+            Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        self._on_raw(f"[lan] screenshot {img.width()}x{img.height()}")
     def _tab_log(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -501,6 +768,10 @@ class AdminWindow(QMainWindow):
         if st.uptime_ms > 0:
             sec = st.uptime_ms // 1000
             self.lbl_uptime.setText(f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}")
+        if st.ip and st.ip != self._last_ip:
+            self._last_ip = st.ip
+            if not self.edit_ip.text().strip():
+                self.edit_ip.setText(st.ip)
         if st.bright >= 0:
             self.slider_bright.setValue(st.bright)
             self.lbl_bright.setText(str(st.bright))
@@ -512,6 +783,8 @@ class AdminWindow(QMainWindow):
         self.close_requested.emit()
         self._thread.quit()
         self._thread.wait(1500)
+        self._http_thread.quit()
+        self._http_thread.wait(1500)
         super().closeEvent(event)
 
 
